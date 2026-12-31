@@ -16,4 +16,4 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: pytest -v
-      - run: sable-audit scan . --strict
+      - run: vigil scan . --strict

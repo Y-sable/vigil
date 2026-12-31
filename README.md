@@ -1,4 +1,4 @@
-# sable-audit
+# vigil
 
 **Fast, zero-API-key AST and Git diff scanner for catching fake tests, empty stubs, secret leaks, and AI-generated PR slop.**
 
@@ -14,10 +14,10 @@
 pip install -e ".[dev]"
 
 # Scan an entire repository
-sable-audit scan . --strict
+vigil scan . --strict
 
 # Scan only files changed in a PR / commit (ideal for GitHub Actions CI)
-sable-audit diff . --base origin/main --strict --format table
+vigil diff . --base origin/main --strict --format table
 ```
 
 ## License

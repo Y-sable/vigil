@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sable-audit"
+name = "vigil"
 version = "0.1.0"
 description = "Fast, zero-API-key AST and Git diff scanner for catching fake tests, empty stubs, secret leaks, and AI-generated PR slop."
 readme = "README.md"
@@ -16,7 +16,7 @@ keywords = ["ast", "linter", "security", "ci", "code-quality", "pr-review"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]
-sable-audit = "sable_audit.cli:main"
+vigil = "vigil.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

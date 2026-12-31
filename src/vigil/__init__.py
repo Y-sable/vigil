@@ -1,4 +1,4 @@
-"""sable-audit: Fast local AST and diff quality scanner."""
+"""vigil: Fast local AST and diff quality scanner."""
 
 from .scanner import Finding, scan_directory, scan_file
 

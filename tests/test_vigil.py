@@ -1,6 +1,6 @@
 from pathlib import Path
-from sable_audit.cli import main
-from sable_audit.scanner import scan_directory
+from vigil.cli import main
+from vigil.scanner import scan_directory
 
 
 def test_catches_fake_test_stub_and_secret(tmp_path: Path):

@@ -33,7 +33,7 @@ def _format_table(findings: list[Finding]) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="sable-audit", description="Local AST, test-quality, and secret-leak auditor.")
+    p = argparse.ArgumentParser(prog="vigil", description="Local AST, test-quality, and secret-leak auditor.")
     sub = p.add_subparsers(dest="command", required=True)
 
     for name in ("scan", "diff"):
