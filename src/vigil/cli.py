@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 
+from .config import load_config
 from .scanner import Finding, scan_directory
 
 
@@ -77,7 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "diff":
             sp.add_argument("--base", default="HEAD~1", help="Git ref to diff against (default: HEAD~1)")
         sp.add_argument("--format", choices=["table", "json", "sarif"], default="table")
-        sp.add_argument("--max-complexity", type=int, default=15, help="Max cyclomatic complexity before warning")
+        sp.add_argument("--max-complexity", type=int, default=None, help="Max cyclomatic complexity before warning (default: the config file's value, or 15)")
         sp.add_argument("--strict", action="store_true", help="Exit 1 if any HIGH severity finding is detected")
     return p
 
@@ -87,7 +88,10 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.path).resolve()
 
     files = _git_changed_files(root, args.base) if args.command == "diff" else None
-    findings = scan_directory(root, files=files, max_complexity=args.max_complexity)
+    config = load_config(root)
+    max_complexity = args.max_complexity if args.max_complexity is not None else config.max_complexity
+    findings = scan_directory(root, files=files, max_complexity=max_complexity or 15)
+    findings = [f for f in findings if not config.skips(f.path, f.rule)]
 
     if args.format == "json":
         print(json.dumps([asdict(f) for f in findings], indent=2))

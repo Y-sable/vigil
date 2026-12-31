@@ -59,3 +59,50 @@ def test_catches_silent_except_mutable_default_entropy_and_sarif(tmp_path: Path,
     sarif = json.loads(capsys.readouterr().out)
     assert sarif["version"] == "2.1.0"
     assert len(sarif["runs"][0]["results"]) >= 3
+
+
+def _branchy(root: Path) -> None:
+    (root / "branchy.py").write_text(
+        "def pick(a, b, c):\n"
+        "    if a:\n"
+        "        return 1\n"
+        "    if b:\n"
+        "        return 2\n"
+        "    if c:\n"
+        "        return 3\n"
+        "    return 0\n",
+        encoding="utf-8",
+    )
+
+
+def test_config_sets_complexity_excludes_paths_and_disables_rules(tmp_path: Path, capsys):
+    (tmp_path / ".vigil.toml").write_text(
+        "max_complexity = 2\n"
+        'exclude = ["generated/*"]\n'
+        'disabled_rules = ["secret-leak"]\n',
+        encoding="utf-8",
+    )
+    _branchy(tmp_path)
+    (tmp_path / "leak.py").write_text('API_KEY = "AKIA1234567890ABCDEF"\n', encoding="utf-8")
+    (tmp_path / "generated").mkdir()
+    (tmp_path / "generated" / "stub.py").write_text("def helper():\n    pass\n", encoding="utf-8")
+
+    assert main(["scan", str(tmp_path), "--format", "json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    rules = {f["rule"] for f in report}
+    assert "high-complexity" in rules
+    assert "secret-leak" not in rules
+    assert not any(f["path"].startswith("generated/") for f in report)
+
+
+def test_a_pyproject_table_configures_vigil_and_the_flags_still_win(tmp_path: Path, capsys):
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.vigil]\nmax_complexity = 2\n', encoding="utf-8"
+    )
+    _branchy(tmp_path)
+
+    assert main(["scan", str(tmp_path), "--format", "json"]) == 0
+    assert "high-complexity" in {f["rule"] for f in json.loads(capsys.readouterr().out)}
+
+    assert main(["scan", str(tmp_path), "--format", "json", "--max-complexity", "10"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
