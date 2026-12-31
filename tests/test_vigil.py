@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from vigil.cli import main
 from vigil.scanner import scan_directory
@@ -35,3 +36,26 @@ def test_clean_repo_passes(tmp_path: Path):
     )
     assert scan_directory(tmp_path) == []
     assert main(["scan", str(tmp_path), "--strict"]) == 0
+
+
+def test_catches_silent_except_mutable_default_entropy_and_sarif(tmp_path: Path, capsys):
+    tricky = tmp_path / "tricky.py"
+    tricky.write_text(
+        'TOKEN = "a9X4kLmQ8pZrT2vW7yB5nC1dF6hJ3sG0"\n'
+        "def bad_fn(items=[]):\n"
+        "    try:\n"
+        "        return items.pop()\n"
+        "    except Exception:\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+    findings = scan_directory(tmp_path)
+    rules = {f.rule for f in findings}
+    assert "high-entropy-secret" in rules
+    assert "mutable-default-arg" in rules
+    assert "silent-except" in rules
+
+    assert main(["scan", str(tmp_path), "--format", "sarif"]) == 0
+    sarif = json.loads(capsys.readouterr().out)
+    assert sarif["version"] == "2.1.0"
+    assert len(sarif["runs"][0]["results"]) >= 3

@@ -32,6 +32,41 @@ def _format_table(findings: list[Finding]) -> str:
     return "\n".join(lines)
 
 
+def _format_sarif(findings: list[Finding]) -> dict:
+    """Format findings as SARIF 2.1.0 for GitHub Code Scanning."""
+    level_map = {"HIGH": "error", "MEDIUM": "warning", "LOW": "note"}
+    return {
+        "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "vigil",
+                        "informationUri": "https://github.com/Y-sable/vigil",
+                    }
+                },
+                "results": [
+                    {
+                        "ruleId": f.rule,
+                        "level": level_map.get(f.severity, "warning"),
+                        "message": {"text": f.message},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": f.path.replace("\\", "/")},
+                                    "region": {"startLine": f.line},
+                                }
+                            }
+                        ],
+                    }
+                    for f in findings
+                ],
+            }
+        ],
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="vigil", description="Local AST, test-quality, and secret-leak auditor.")
     sub = p.add_subparsers(dest="command", required=True)
@@ -41,7 +76,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("path", nargs="?", default=".", help="Repository path (default: .)")
         if name == "diff":
             sp.add_argument("--base", default="HEAD~1", help="Git ref to diff against (default: HEAD~1)")
-        sp.add_argument("--format", choices=["table", "json"], default="table")
+        sp.add_argument("--format", choices=["table", "json", "sarif"], default="table")
+        sp.add_argument("--max-complexity", type=int, default=15, help="Max cyclomatic complexity before warning")
         sp.add_argument("--strict", action="store_true", help="Exit 1 if any HIGH severity finding is detected")
     return p
 
@@ -51,10 +87,12 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.path).resolve()
 
     files = _git_changed_files(root, args.base) if args.command == "diff" else None
-    findings = scan_directory(root, files=files)
+    findings = scan_directory(root, files=files, max_complexity=args.max_complexity)
 
     if args.format == "json":
         print(json.dumps([asdict(f) for f in findings], indent=2))
+    elif args.format == "sarif":
+        print(json.dumps(_format_sarif(findings), indent=2))
     else:
         print(_format_table(findings))
 
