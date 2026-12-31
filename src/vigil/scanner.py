@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import fnmatch
 import math
 from pathlib import Path
 import re
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11 has no built-in TOML parser
+    tomllib = None
 
 SKIP_DIRS = {
     ".git", ".venv", "venv", "node_modules", "__pycache__",
@@ -55,6 +61,57 @@ class Finding:
     severity: str  # HIGH, MEDIUM, LOW
     rule: str
     message: str
+
+
+@dataclass
+class Config:
+    max_complexity: int = 15
+    exclude: list[str] = field(default_factory=list)
+    disable: list[str] = field(default_factory=list)
+
+
+def _string_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def load_config(root: Path) -> Config:
+    """Load .vigil.toml, falling back to [tool.vigil] in pyproject.toml."""
+    if tomllib is None:
+        return Config()
+    vigil_file = root / ".vigil.toml"
+    pyproject = root / "pyproject.toml"
+    try:
+        if vigil_file.is_file():
+            data = tomllib.loads(vigil_file.read_text(encoding="utf-8"))
+        elif pyproject.is_file():
+            project = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            tool = project.get("tool", {})
+            data = tool.get("vigil", {}) if isinstance(tool, dict) else {}
+        else:
+            return Config()
+    except (tomllib.TOMLDecodeError, OSError):
+        return Config()
+    if not isinstance(data, dict):
+        return Config()
+    config = Config()
+    max_complexity = data.get("max_complexity")
+    if isinstance(max_complexity, int) and not isinstance(max_complexity, bool) and max_complexity > 0:
+        config.max_complexity = max_complexity
+    config.exclude = _string_list(data.get("exclude"))
+    config.disable = _string_list(data.get("disable"))
+    return config
+
+
+def _is_excluded(rel_path: str, patterns: list[str]) -> bool:
+    for pattern in patterns:
+        clean = pattern.strip().rstrip("/")
+        if not clean:
+            continue
+        if rel_path == clean or rel_path.startswith(clean + "/") or fnmatch.fnmatch(rel_path, clean):
+            return True
+    return False
 
 
 def _is_stub_body(body: list[ast.stmt]) -> bool:
@@ -140,7 +197,12 @@ def _scan_python_ast(text: str, rel_path: str, max_complexity: int = 15) -> list
     return findings
 
 
-def scan_file(file_path: Path, root: Path | None = None, max_complexity: int = 15) -> list[Finding]:
+def scan_file(
+    file_path: Path,
+    root: Path | None = None,
+    max_complexity: int = 15,
+    disable: list[str] | None = None,
+) -> list[Finding]:
     rel = str(file_path.relative_to(root)) if root else str(file_path)
     try:
         text = file_path.read_text(encoding="utf-8")
@@ -166,20 +228,43 @@ def scan_file(file_path: Path, root: Path | None = None, max_complexity: int = 1
     if file_path.suffix == ".py":
         findings.extend(_scan_python_ast(text, rel, max_complexity=max_complexity))
 
+    if disable:
+        findings = [f for f in findings if f.rule not in disable]
     return findings
 
 
-def scan_directory(root: Path, files: list[Path] | None = None, max_complexity: int = 15) -> list[Finding]:
+def scan_directory(
+    root: Path,
+    files: list[Path] | None = None,
+    max_complexity: int | None = None,
+    exclude: list[str] | None = None,
+    disable: list[str] | None = None,
+) -> list[Finding]:
+    if max_complexity is None or exclude is None or disable is None:
+        config = load_config(root)
+        if max_complexity is None:
+            max_complexity = config.max_complexity
+        if exclude is None:
+            exclude = config.exclude
+        if disable is None:
+            disable = config.disable
+
     findings: list[Finding] = []
     if files is not None:
         for f in files:
+            try:
+                rel = f.relative_to(root).as_posix()
+            except ValueError:
+                rel = f.as_posix()
+            if _is_excluded(rel, exclude):
+                continue
             if f.is_file() and not any(part in SKIP_DIRS for part in f.parts):
-                findings.extend(scan_file(f, root=root, max_complexity=max_complexity))
+                findings.extend(scan_file(f, root=root, max_complexity=max_complexity, disable=disable))
         return findings
 
     for p in sorted(root.rglob("*")):
         if any(part in SKIP_DIRS for part in p.parts):
             continue
-        if p.is_file():
-            findings.extend(scan_file(p, root=root, max_complexity=max_complexity))
+        if p.is_file() and not _is_excluded(p.relative_to(root).as_posix(), exclude):
+            findings.extend(scan_file(p, root=root, max_complexity=max_complexity, disable=disable))
     return findings
